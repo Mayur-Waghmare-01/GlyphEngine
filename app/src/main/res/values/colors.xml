@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ge_bg">#0B0D10</color>
+    <color name="ge_accent">#F0A548</color>
+    <color name="ge_surface">#141922</color>
+    <color name="ge_text">#F0F4F8</color>
+</resources>
