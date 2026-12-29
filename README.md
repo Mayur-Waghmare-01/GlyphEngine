@@ -18,6 +18,7 @@ This project packages your live interactive **GlyphEngine** wallpaper (`image`) 
 4. Wait ~2 minutes, then download the artifact **`.zip`** from GitHub Actions.
 5. **Important:** Extract/unzip the artifact `.zip` first so you have **`app-debug.apk`** in your phone's **Downloads** folder. Open it with your phone's built-in **Files / Package Installer** (do *not* open it with SAI / Split APKs Installer).
 6. Open **GlyphEngine Image Live**, tap **Pick Photo** (or the gear icon -> **Choose…**) to pick any picture from your gallery, and tap **Set Wallpaper**.
+7. **Access Gear Settings after setting wallpaper:** Open the app icon (tap the bottom gear icon or top-right gear), tap **Settings** in Android's Wallpaper Picker, **double-tap the top-right corner**, or **triple-tap anywhere** on your home screen — changes sync straight back to the live wallpaper!
 
 ---
 

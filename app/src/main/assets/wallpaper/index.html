@@ -1629,6 +1629,61 @@ requestAnimationFrame(frame);
     user-select: none;
     -webkit-tap-highlight-color: transparent;
   }
+  /* Safe-area mobile positioning so gear & panel stay clear of status bar / camera cutout & bottom dock */
+  #ge-gear {
+    top: max(48px, env(safe-area-inset-top, 48px)) !important;
+    right: 14px !important;
+    width: 46px !important;
+    height: 46px !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    z-index: 2147483647 !important;
+    pointer-events: auto !important;
+    touch-action: manipulation !important;
+    opacity: 1 !important;
+  }
+  #ge-gear.ge-hidden {
+    opacity: 1 !important;
+    pointer-events: auto !important;
+    transform: none !important;
+  }
+  #ge-panel {
+    top: max(104px, calc(env(safe-area-inset-top, 48px) + 56px)) !important;
+    right: 12px !important;
+    width: min(330px, calc(100vw - 24px)) !important;
+    max-height: calc(100vh - 210px) !important;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+    touch-action: pan-y !important;
+    z-index: 2147483646 !important;
+    pointer-events: auto !important;
+  }
+  #ge-panel * {
+    touch-action: pan-y;
+    pointer-events: auto !important;
+  }
+  #ge-panel button,
+  #ge-panel .ge-btn,
+  #ge-panel .ge-tab,
+  #ge-panel .ge-dd-btn,
+  #ge-panel .ge-dd-opt,
+  #ge-panel .ge-pchip,
+  #ge-panel .ge-lchip,
+  #ge-panel .ge-cat {
+    touch-action: manipulation !important;
+    pointer-events: auto !important;
+  }
+  #ge-panel input[type="range"] {
+    touch-action: pan-x !important;
+  }
+  #ge-panel input[type="text"],
+  #ge-panel textarea {
+    -webkit-user-select: text !important;
+    user-select: text !important;
+    touch-action: manipulation !important;
+  }
+  body.ge-android-wallpaper #ge-gear,
   body.ge-android-wallpaper #ge-gear-btn,
   body.ge-android-wallpaper .ge-gear-btn,
   body.ge-android-wallpaper #ge-panel {
@@ -1682,30 +1737,52 @@ requestAnimationFrame(frame);
   window.__GE_ANDROID_GYRO = function (nx, ny) {
     dispatchPtr('pointermove', nx, ny, 9);
   };
+  function shouldSyncKey(k) {
+    return !!k && (k.indexOf('glyphengine') === 0 || k.indexOf('ge_') === 0);
+  }
   window.__GE_SAVE_SETTINGS_HOOK = function () {
     try {
       if (window.GlyphAndroid && typeof window.GlyphAndroid.onSettingsChanged === 'function') {
         var data = {};
         for (var i = 0; i < localStorage.length; i++) {
           var k = localStorage.key(i);
-          if (k && k.indexOf('ge_') === 0) data[k] = localStorage.getItem(k);
+          if (shouldSyncKey(k)) data[k] = localStorage.getItem(k);
         }
         window.GlyphAndroid.onSettingsChanged(JSON.stringify(data));
       }
     } catch (_) {}
   };
   var origSet = localStorage.setItem.bind(localStorage);
+  var origRemove = localStorage.removeItem.bind(localStorage);
   localStorage.setItem = function (k, v) {
     origSet(k, v);
-    if (k && k.indexOf('ge_') === 0 && window.GlyphAndroid && window.GlyphAndroid.onSettingsChanged) {
+    if (shouldSyncKey(k) && window.GlyphAndroid && window.GlyphAndroid.onSettingsChanged) {
       clearTimeout(window.__GE_SYNC_TIMER);
-      window.__GE_SYNC_TIMER = setTimeout(window.__GE_SAVE_SETTINGS_HOOK, 250);
+      window.__GE_SYNC_TIMER = setTimeout(window.__GE_SAVE_SETTINGS_HOOK, 120);
+    }
+  };
+  localStorage.removeItem = function (k) {
+    origRemove(k);
+    if (shouldSyncKey(k) && window.GlyphAndroid && window.GlyphAndroid.onSettingsChanged) {
+      clearTimeout(window.__GE_SYNC_TIMER);
+      window.__GE_SYNC_TIMER = setTimeout(window.__GE_SAVE_SETTINGS_HOOK, 120);
     }
   };
   window.__GE_APPLY_SETTINGS_JSON = function (raw, skipReload) {
     try {
       var obj = JSON.parse(raw || '{}');
       var changed = false;
+      var toDelete = [];
+      for (var i = 0; i < localStorage.length; i++) {
+        var existing = localStorage.key(i);
+        if (shouldSyncKey(existing) && !Object.prototype.hasOwnProperty.call(obj, existing)) {
+          toDelete.push(existing);
+        }
+      }
+      toDelete.forEach(function (k) {
+        origRemove(k);
+        changed = true;
+      });
       Object.keys(obj).forEach(function (k) {
         if (localStorage.getItem(k) !== obj[k]) {
           origSet(k, obj[k]);
@@ -1714,6 +1791,26 @@ requestAnimationFrame(frame);
       });
       if (changed && !skipReload) location.reload();
     } catch (_) {}
+  };
+  window.__GE_TOGGLE_GEAR_PANEL = function (forceOpen) {
+    var btn = document.getElementById('ge-gear') || document.getElementById('ge-gear-btn') || document.querySelector('.ge-gear-btn');
+    var panel = document.getElementById('ge-panel');
+    if (btn) btn.classList.remove('ge-hidden');
+    if (typeof forceOpen === 'boolean' && panel) {
+      if (forceOpen && !panel.classList.contains('open')) {
+        if (btn && typeof btn.click === 'function') btn.click();
+        else panel.classList.add('open');
+      } else if (!forceOpen && panel.classList.contains('open')) {
+        if (btn && typeof btn.click === 'function') btn.click();
+        else panel.classList.remove('open');
+      }
+      return;
+    }
+    if (btn && typeof btn.click === 'function') {
+      btn.click();
+    } else if (panel) {
+      panel.classList.toggle('open');
+    }
   };
   window.__GE_LOAD_SAVED_ANDROID_IMAGE = function () {
     try {

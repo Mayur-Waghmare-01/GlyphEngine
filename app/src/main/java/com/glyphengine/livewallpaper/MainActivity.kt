@@ -6,14 +6,19 @@ import android.app.WallpaperManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Matrix
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.media.ExifInterface
 import android.net.Uri
 import android.os.Bundle
 import android.util.Base64
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -23,16 +28,17 @@ import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.Executors
@@ -42,7 +48,9 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
     private lateinit var actionBar: LinearLayout
+    private lateinit var showDockFab: FrameLayout
     private var uiVisible = true
+    private var openGearOnLoad = false
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private val ioExecutor = Executors.newSingleThreadExecutor()
 
@@ -79,6 +87,7 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        openGearOnLoad = intent?.getBooleanExtra(EXTRA_OPEN_GEAR, false) == true
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = Color.TRANSPARENT
@@ -134,6 +143,15 @@ class MainActivity : AppCompatActivity() {
                         "if (typeof window.__GE_LOAD_SAVED_ANDROID_IMAGE === 'function') window.__GE_LOAD_SAVED_ANDROID_IMAGE();",
                         null
                     )
+                    if (openGearOnLoad) {
+                        openGearOnLoad = false
+                        view?.postDelayed({
+                            view.evaluateJavascript(
+                                "if (typeof window.__GE_TOGGLE_GEAR_PANEL === 'function') window.__GE_TOGGLE_GEAR_PANEL(true);",
+                                null
+                            )
+                        }, 180L)
+                    }
                 }
             }
             addJavascriptInterface(WallpaperJsBridge(this@MainActivity), "GlyphAndroid")
@@ -149,67 +167,206 @@ class MainActivity : AppCompatActivity() {
         )
 
         val dp = resources.displayMetrics.density
+        fun d(v: Float): Int = (v * dp).toInt()
+
+        fun makePillRipple(
+            fillColors: IntArray,
+            strokeColor: Int,
+            strokeWidthDp: Float,
+            radiusDp: Float,
+            rippleColor: Int
+        ): RippleDrawable {
+            val shape = if (fillColors.size > 1) {
+                GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, fillColors)
+            } else {
+                GradientDrawable().apply { setColor(fillColors[0]) }
+            }
+            shape.cornerRadius = radiusDp * dp
+            if (strokeWidthDp > 0f) {
+                shape.setStroke(d(strokeWidthDp), strokeColor)
+            }
+            return RippleDrawable(ColorStateList.valueOf(rippleColor), shape, shape)
+        }
+
+        fun makeIconAction(
+            iconRes: Int,
+            iconTint: Int,
+            label: String?,
+            textColor: Int,
+            bg: RippleDrawable,
+            onClick: () -> Unit
+        ): LinearLayout {
+            return LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                background = bg
+                isClickable = true
+                isFocusable = true
+                minimumHeight = d(46f)
+                setPadding(
+                    d(if (label != null) 14f else 13f),
+                    d(10f),
+                    d(if (label != null) 16f else 13f),
+                    d(10f)
+                )
+                setOnClickListener { onClick() }
+
+                val iv = ImageView(this@MainActivity).apply {
+                    setImageDrawable(ContextCompat.getDrawable(this@MainActivity, iconRes))
+                    imageTintList = ColorStateList.valueOf(iconTint)
+                }
+                addView(iv, LinearLayout.LayoutParams(d(19f), d(19f)))
+
+                if (label != null) {
+                    val tv = TextView(this@MainActivity).apply {
+                        text = label
+                        setTextColor(textColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                        maxLines = 1
+                    }
+                    addView(
+                        tv,
+                        LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply {
+                            marginStart = d(7f)
+                        }
+                    )
+                }
+            }
+        }
+
+        val dockBg = GradientDrawable().apply {
+            setColor(Color.parseColor("#E20B0E14"))
+            cornerRadius = 28f * dp
+            setStroke(d(1f), Color.parseColor("#33FFFFFF"))
+        }
+
         actionBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding((10 * dp).toInt(), (10 * dp).toInt(), (10 * dp).toInt(), (10 * dp).toInt())
-            setBackgroundColor(Color.parseColor("#CC0B0D10"))
+            gravity = Gravity.CENTER_VERTICAL
+            background = dockBg
+            elevation = 12f * dp
+            setPadding(d(7f), d(7f), d(7f), d(7f))
         }
 
-        val pickBtn = Button(this).apply {
-            text = getString(R.string.btn_pick_photo)
-            isAllCaps = false
-            setTextColor(Color.parseColor("#7DD3FC"))
-            setBackgroundColor(Color.parseColor("#182534"))
-            setPadding((12 * dp).toInt(), (10 * dp).toInt(), (12 * dp).toInt(), (10 * dp).toInt())
-            setOnClickListener { openNativeImagePicker() }
+        val pickBtn = makeIconAction(
+            iconRes = R.drawable.ic_photo,
+            iconTint = Color.parseColor("#7DD3FC"),
+            label = null,
+            textColor = Color.parseColor("#E6EDF3"),
+            bg = makePillRipple(
+                intArrayOf(Color.parseColor("#162636")),
+                Color.parseColor("#337DD3FC"),
+                1f,
+                22f,
+                Color.parseColor("#337DD3FC")
+            )
+        ) { openNativeImagePicker() }
+
+        val gearBtn = makeIconAction(
+            iconRes = R.drawable.ic_settings,
+            iconTint = Color.parseColor("#E6EDF3"),
+            label = null,
+            textColor = Color.parseColor("#E6EDF3"),
+            bg = makePillRipple(
+                intArrayOf(Color.parseColor("#1D2430")),
+                Color.parseColor("#2AFFFFFF"),
+                1f,
+                22f,
+                Color.parseColor("#33FFFFFF")
+            )
+        ) {
+            webView.evaluateJavascript(
+                "if (typeof window.__GE_TOGGLE_GEAR_PANEL === 'function') window.__GE_TOGGLE_GEAR_PANEL();",
+                null
+            )
         }
 
-        val setBtn = Button(this).apply {
-            text = getString(R.string.btn_set_wallpaper)
-            isAllCaps = false
-            setTextColor(Color.parseColor("#0B0D10"))
-            setBackgroundColor(Color.parseColor("#F0A548"))
-            setPadding((14 * dp).toInt(), (10 * dp).toInt(), (14 * dp).toInt(), (10 * dp).toInt())
-            setOnClickListener { openLiveWallpaperPicker() }
+        val setBtn = makeIconAction(
+            iconRes = R.drawable.ic_wallpaper,
+            iconTint = Color.parseColor("#0B0D10"),
+            label = getString(R.string.btn_set_wallpaper),
+            textColor = Color.parseColor("#0B0D10"),
+            bg = makePillRipple(
+                intArrayOf(Color.parseColor("#F7B955"), Color.parseColor("#D98A2B")),
+                Color.parseColor("#66FFE0A3"),
+                1f,
+                22f,
+                Color.parseColor("#44FFFFFF")
+            )
+        ) { openLiveWallpaperPicker() }.apply {
+            elevation = 4f * dp
         }
 
-        val toggleBtn = Button(this).apply {
-            text = getString(R.string.btn_toggle_ui)
-            isAllCaps = false
-            setTextColor(Color.parseColor("#E6EDF3"))
-            setBackgroundColor(Color.parseColor("#232A35"))
-            setPadding((12 * dp).toInt(), (10 * dp).toInt(), (12 * dp).toInt(), (10 * dp).toInt())
-            setOnClickListener {
-                uiVisible = !uiVisible
-                actionBar.alpha = if (uiVisible) 1f else 0.25f
-                text = getString(if (uiVisible) R.string.btn_toggle_ui else R.string.btn_show_ui)
-                if (!uiVisible) hideSystemBars()
-            }
+        val hideBtn = makeIconAction(
+            iconRes = R.drawable.ic_eye_off,
+            iconTint = Color.parseColor("#9AA6B5"),
+            label = null,
+            textColor = Color.parseColor("#E6EDF3"),
+            bg = makePillRipple(
+                intArrayOf(Color.parseColor("#19202B")),
+                Color.parseColor("#22FFFFFF"),
+                1f,
+                22f,
+                Color.parseColor("#33FFFFFF")
+            )
+        ) {
+            uiVisible = false
+            actionBar.animate().alpha(0f).translationY(20f * dp).setDuration(180L).withEndAction {
+                actionBar.visibility = View.GONE
+            }.start()
+            showDockFab.visibility = View.VISIBLE
+            showDockFab.alpha = 0f
+            showDockFab.animate().alpha(0.86f).setDuration(180L).start()
+            hideSystemBars()
         }
 
         actionBar.addView(
             pickBtn,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                marginEnd = (6 * dp).toInt()
-            }
+            LinearLayout.LayoutParams(d(46f), d(46f)).apply { marginEnd = d(6f) }
+        )
+        actionBar.addView(
+            gearBtn,
+            LinearLayout.LayoutParams(d(46f), d(46f)).apply { marginEnd = d(6f) }
         )
         actionBar.addView(
             setBtn,
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = (6 * dp).toInt()
-            }
+            LinearLayout.LayoutParams(0, d(46f), 1f).apply { marginEnd = d(6f) }
         )
         actionBar.addView(
-            toggleBtn,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
+            hideBtn,
+            LinearLayout.LayoutParams(d(46f), d(46f))
         )
+
+        showDockFab = FrameLayout(this).apply {
+            visibility = View.GONE
+            background = makePillRipple(
+                intArrayOf(Color.parseColor("#BB0B0E14")),
+                Color.parseColor("#44FFFFFF"),
+                1f,
+                24f,
+                Color.parseColor("#33F0A548")
+            )
+            elevation = 8f * dp
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                uiVisible = true
+                showDockFab.visibility = View.GONE
+                actionBar.visibility = View.VISIBLE
+                actionBar.alpha = 0f
+                actionBar.translationY = 16f * dp
+                actionBar.animate().alpha(1f).translationY(0f).setDuration(180L).start()
+            }
+            val eye = ImageView(this@MainActivity).apply {
+                setImageDrawable(ContextCompat.getDrawable(this@MainActivity, R.drawable.ic_eye))
+                imageTintList = ColorStateList.valueOf(Color.parseColor("#F0A548"))
+            }
+            addView(eye, FrameLayout.LayoutParams(d(20f), d(20f), Gravity.CENTER))
+        }
 
         root.addView(
             actionBar,
@@ -218,7 +375,13 @@ class MainActivity : AppCompatActivity() {
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM
             ).apply {
-                setMargins((12 * dp).toInt(), 0, (12 * dp).toInt(), (26 * dp).toInt())
+                setMargins(d(16f), 0, d(16f), d(28f))
+            }
+        )
+        root.addView(
+            showDockFab,
+            FrameLayout.LayoutParams(d(46f), d(46f), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+                bottomMargin = d(28f)
             }
         )
 
@@ -335,24 +498,49 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openLiveWallpaperPicker() {
-        try {
-            val intent = Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).apply {
-                putExtra(
-                    WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,
-                    ComponentName(this@MainActivity, LiveWallpaperService::class.java)
-                )
-            }
-            startActivity(intent)
-        } catch (_: Exception) {
+        // Flush any recent gear-panel settings straight into SharedPreferences before opening picker
+        webView.evaluateJavascript(
+            "if (typeof window.__GE_SAVE_SETTINGS_HOOK === 'function') window.__GE_SAVE_SETTINGS_HOOK();",
+            null
+        )
+        webView.postDelayed({
             try {
-                startActivity(Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER))
-            } catch (_: Exception) {
+                val intent = Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).apply {
+                    putExtra(
+                        WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,
+                        ComponentName(this@MainActivity, LiveWallpaperService::class.java)
+                    )
+                }
                 Toast.makeText(
                     this,
-                    "Live Wallpaper picker is unavailable on this device.",
+                    "Tip: After setting, triple-tap anywhere or double-tap top-right for Gear Settings.",
                     Toast.LENGTH_LONG
                 ).show()
+                startActivity(intent)
+            } catch (_: Exception) {
+                try {
+                    startActivity(Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER))
+                } catch (_: Exception) {
+                    Toast.makeText(
+                        this,
+                        "Live Wallpaper picker is unavailable on this device.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
             }
+        }, 80L)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_OPEN_GEAR, false)) {
+            webView.postDelayed({
+                webView.evaluateJavascript(
+                    "if (typeof window.__GE_TOGGLE_GEAR_PANEL === 'function') window.__GE_TOGGLE_GEAR_PANEL(true);",
+                    null
+                )
+            }, 150L)
         }
     }
 
@@ -422,6 +610,7 @@ class MainActivity : AppCompatActivity() {
         const val KEY_SETTINGS_VERSION = "settings_version"
         const val KEY_BG_VERSION = "bg_version"
         const val CUSTOM_BG_FILE = "custom_wallpaper.jpg"
+        const val EXTRA_OPEN_GEAR = "open_gear"
 
         fun readCustomImageAsDataUrl(context: Context): String {
             val file = File(context.filesDir, CUSTOM_BG_FILE)

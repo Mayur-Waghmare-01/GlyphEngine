@@ -42,6 +42,9 @@ class LiveWallpaperService : WallpaperService() {
         private var smoothGx = 0.5f
         private var smoothGy = 0.5f
         private var homeOffsetX = 0.5f
+        private var lastTapMs = 0L
+        private var tapStreak = 0
+        private var lastCornerTapMs = 0L
 
         override fun onCreate(surfaceHolder: SurfaceHolder?) {
             super.onCreate(surfaceHolder)
@@ -76,6 +79,8 @@ class LiveWallpaperService : WallpaperService() {
                 0
             )
             val display = virtualDisplay?.display ?: return
+            lastAppliedVersion = 0L
+            lastAppliedBgVersion = 0L
             presentation = WallpaperPresentation(this@LiveWallpaperService, display).also {
                 it.show()
                 webView = it.webView
@@ -134,7 +139,32 @@ class LiveWallpaperService : WallpaperService() {
             val nx = (event.x / surfaceWidth.toFloat()).coerceIn(0f, 1f)
             val ny = (event.y / surfaceHeight.toFloat()).coerceIn(0f, 1f)
             val action = when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> "down"
+                MotionEvent.ACTION_DOWN -> {
+                    val now = System.currentTimeMillis()
+                    // Double-tap top-right corner opens Gear Settings right from the home screen
+                    if (nx > 0.78f && ny < 0.16f) {
+                        if (now - lastCornerTapMs in 80L..480L) {
+                            lastCornerTapMs = 0L
+                            openSettingsActivity()
+                        } else {
+                            lastCornerTapMs = now
+                        }
+                    } else {
+                        lastCornerTapMs = 0L
+                    }
+                    // Triple-tap anywhere on the home screen also opens Gear Settings
+                    if (now - lastTapMs <= 550L) {
+                        tapStreak += 1
+                    } else {
+                        tapStreak = 1
+                    }
+                    lastTapMs = now
+                    if (tapStreak >= 3) {
+                        tapStreak = 0
+                        openSettingsActivity()
+                    }
+                    "down"
+                }
                 MotionEvent.ACTION_MOVE -> "move"
                 MotionEvent.ACTION_UP -> "up"
                 MotionEvent.ACTION_CANCEL -> "cancel"
@@ -145,6 +175,21 @@ class LiveWallpaperService : WallpaperService() {
                     "if (window.__GE_ANDROID_TOUCH) window.__GE_ANDROID_TOUCH($nx, $ny, '$action');",
                     null
                 )
+            }
+        }
+
+        private fun openSettingsActivity() {
+            try {
+                val launch = android.content.Intent(this@LiveWallpaperService, MainActivity::class.java).apply {
+                    addFlags(
+                        android.content.Intent.FLAG_ACTIVITY_NEW_TASK or
+                            android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                            android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    )
+                    putExtra(MainActivity.EXTRA_OPEN_GEAR, true)
+                }
+                startActivity(launch)
+            } catch (_: Exception) {
             }
         }
 
@@ -245,8 +290,9 @@ class LiveWallpaperService : WallpaperService() {
                 webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView?, url: String?) {
                         super.onPageFinished(view, url)
+                        // Always pull latest gear settings & custom photo into the live wallpaper surface
                         view?.evaluateJavascript(
-                            "if (typeof window.__GE_LOAD_SAVED_ANDROID_IMAGE === 'function') window.__GE_LOAD_SAVED_ANDROID_IMAGE();",
+                            "(function(){try{var raw=window.GlyphAndroid&&window.GlyphAndroid.getSavedSettingsJson?window.GlyphAndroid.getSavedSettingsJson():'';if(raw&&window.__GE_APPLY_SETTINGS_JSON){window.__GE_APPLY_SETTINGS_JSON(raw,false);}if(window.__GE_LOAD_SAVED_ANDROID_IMAGE){window.__GE_LOAD_SAVED_ANDROID_IMAGE();}}catch(_){}})();",
                             null
                         )
                     }
@@ -262,6 +308,12 @@ class LiveWallpaperService : WallpaperService() {
         @android.webkit.JavascriptInterface
         fun getCustomImageDataUrl(): String {
             return MainActivity.readCustomImageAsDataUrl(context)
+        }
+
+        @android.webkit.JavascriptInterface
+        fun getSavedSettingsJson(): String {
+            val prefs = context.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+            return prefs.getString(MainActivity.KEY_SETTINGS_JSON, "") ?: ""
         }
     }
 }
