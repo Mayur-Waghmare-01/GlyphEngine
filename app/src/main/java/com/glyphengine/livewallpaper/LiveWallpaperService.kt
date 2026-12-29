@@ -37,6 +37,7 @@ class LiveWallpaperService : WallpaperService() {
         private var sensorManager: SensorManager? = null
         private var accelSensor: Sensor? = null
         private var lastAppliedVersion = 0L
+        private var lastAppliedBgVersion = 0L
         private var lastGyroEmitMs = 0L
         private var smoothGx = 0.5f
         private var smoothGy = 0.5f
@@ -102,14 +103,26 @@ class LiveWallpaperService : WallpaperService() {
             val version = prefs.getLong(MainActivity.KEY_SETTINGS_VERSION, 0L)
             if (version > lastAppliedVersion) {
                 lastAppliedVersion = version
-                val raw = prefs.getString(MainActivity.KEY_SETTINGS_JSON, null) ?: return
-                val escaped = raw
-                    .replace("\\", "\\\\")
-                    .replace("'", "\\'")
-                    .replace("\n", "")
+                val raw = prefs.getString(MainActivity.KEY_SETTINGS_JSON, null)
+                if (raw != null) {
+                    val escaped = raw
+                        .replace("\\", "\\\\")
+                        .replace("'", "\\'")
+                        .replace("\n", "")
+                    mainHandler.post {
+                        webView?.evaluateJavascript(
+                            "if (typeof window.__GE_APPLY_SETTINGS_JSON === 'function') window.__GE_APPLY_SETTINGS_JSON('$escaped', false);",
+                            null
+                        )
+                    }
+                }
+            }
+            val bgVersion = prefs.getLong(MainActivity.KEY_BG_VERSION, 0L)
+            if (bgVersion > lastAppliedBgVersion) {
+                lastAppliedBgVersion = bgVersion
                 mainHandler.post {
                     webView?.evaluateJavascript(
-                        "if (typeof window.__GE_APPLY_SETTINGS_JSON === 'function') window.__GE_APPLY_SETTINGS_JSON('$escaped');",
+                        "if (typeof window.__GE_LOAD_SAVED_ANDROID_IMAGE === 'function') window.__GE_LOAD_SAVED_ANDROID_IMAGE();",
                         null
                     )
                 }
@@ -229,10 +242,26 @@ class LiveWallpaperService : WallpaperService() {
                     cacheMode = WebSettings.LOAD_DEFAULT
                 }
                 webChromeClient = WebChromeClient()
-                webViewClient = WebViewClient()
+                webViewClient = object : WebViewClient() {
+                    override fun onPageFinished(view: WebView?, url: String?) {
+                        super.onPageFinished(view, url)
+                        view?.evaluateJavascript(
+                            "if (typeof window.__GE_LOAD_SAVED_ANDROID_IMAGE === 'function') window.__GE_LOAD_SAVED_ANDROID_IMAGE();",
+                            null
+                        )
+                    }
+                }
+                addJavascriptInterface(WallpaperReadBridge(context), "GlyphAndroid")
                 loadUrl("file:///android_asset/wallpaper/index.html?wallpaper=1")
             }
             setContentView(webView)
+        }
+    }
+
+    private class WallpaperReadBridge(private val context: Context) {
+        @android.webkit.JavascriptInterface
+        fun getCustomImageDataUrl(): String {
+            return MainActivity.readCustomImageAsDataUrl(context)
         }
     }
 }

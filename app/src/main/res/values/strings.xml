@@ -2,7 +2,8 @@
 <resources>
     <string name="app_name">GlyphEngine Image Live</string>
     <string name="wallpaper_description">Interactive live wallpaper powered by GlyphEngine. Tap for shockwaves, tilt for 3D parallax, and open the app to customize effects.</string>
-    <string name="btn_set_wallpaper">Set Live Wallpaper</string>
-    <string name="btn_toggle_ui">Hide Controls</string>
-    <string name="btn_show_ui">Show Controls</string>
+    <string name="btn_set_wallpaper">Set Wallpaper</string>
+    <string name="btn_pick_photo">Pick Photo</string>
+    <string name="btn_toggle_ui">Hide</string>
+    <string name="btn_show_ui">Show</string>
 </resources>

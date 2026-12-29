@@ -1702,13 +1702,71 @@ requestAnimationFrame(frame);
       window.__GE_SYNC_TIMER = setTimeout(window.__GE_SAVE_SETTINGS_HOOK, 250);
     }
   };
-  window.__GE_APPLY_SETTINGS_JSON = function (raw) {
+  window.__GE_APPLY_SETTINGS_JSON = function (raw, skipReload) {
     try {
       var obj = JSON.parse(raw || '{}');
-      Object.keys(obj).forEach(function (k) { origSet(k, obj[k]); });
-      location.reload();
+      var changed = false;
+      Object.keys(obj).forEach(function (k) {
+        if (localStorage.getItem(k) !== obj[k]) {
+          origSet(k, obj[k]);
+          changed = true;
+        }
+      });
+      if (changed && !skipReload) location.reload();
     } catch (_) {}
   };
+  window.__GE_LOAD_SAVED_ANDROID_IMAGE = function () {
+    try {
+      if (!window.GlyphAndroid || typeof window.GlyphAndroid.getCustomImageDataUrl !== 'function') return;
+      var dataUrl = window.GlyphAndroid.getCustomImageDataUrl();
+      if (!dataUrl) return;
+      var listener = window.wallpaperPropertyListener;
+      if (listener && typeof listener.applyUserProperties === 'function') {
+        listener.applyUserProperties({ bgimage: { value: dataUrl } });
+      }
+    } catch (_) {}
+  };
+  window.__GE_SET_BG_DATA_URL = function (dataUrl) {
+    try {
+      var listener = window.wallpaperPropertyListener;
+      if (listener && typeof listener.applyUserProperties === 'function') {
+        listener.applyUserProperties({ bgimage: { value: dataUrl || '' } });
+      }
+      var picks = document.querySelectorAll('.ge-btn');
+      picks.forEach(function (b) {
+        if (b.textContent === 'Choose…' && dataUrl) b.textContent = 'Change…';
+      });
+    } catch (_) {}
+  };
+  // Intercept hidden file inputs inside settings panel to launch the reliable native Android picker
+  var origInputClick = HTMLInputElement.prototype.click;
+  HTMLInputElement.prototype.click = function () {
+    if (
+      this &&
+      this.type === 'file' &&
+      (!this.accept || this.accept.indexOf('image') >= 0) &&
+      window.GlyphAndroid &&
+      typeof window.GlyphAndroid.pickImage === 'function'
+    ) {
+      window.GlyphAndroid.pickImage();
+      return;
+    }
+    return origInputClick.apply(this, arguments);
+  };
+  // Sync Clear button back to Android storage
+  setTimeout(function () {
+    var listener = window.wallpaperPropertyListener;
+    if (listener && typeof listener.applyUserProperties === 'function' && !listener.__geWrapped) {
+      var origApply = listener.applyUserProperties.bind(listener);
+      listener.applyUserProperties = function (props) {
+        origApply(props);
+        if (props && props.bgimage && !props.bgimage.value && window.GlyphAndroid && window.GlyphAndroid.clearCustomImage) {
+          window.GlyphAndroid.clearCustomImage();
+        }
+      };
+      listener.__geWrapped = true;
+    }
+  }, 150);
 })();
 </script>
 
